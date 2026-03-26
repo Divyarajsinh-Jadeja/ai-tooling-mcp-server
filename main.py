@@ -32,14 +32,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi import APIRouter
 
 from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_server.app import mcp
+from mcp_server.demo_app import demo_mcp
 from ai_agent import AIAgent
+from demo_db.database import db_conn, query_all
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+_DEMO_CHAT_SYSTEM_PROMPT = (
+    "You are an Office Manager assistant. "
+    "Always reply in plain text only. "
+    "Do not use markdown, bullet points, numbered lists, headings, tables, or code blocks. "
+    "Keep responses clear, concise, and human-friendly."
+)
 
 
 def _serialize_tool_result(result: Any) -> Any:
@@ -125,6 +135,9 @@ def create_http_app() -> FastAPI:
             "list_tools_alt": "/api/mcp/tools",
             "mcp_transport": "/mcp",
             "ui": "/ui",
+            "demo_list_tools": "/demo/tools",
+            "demo_mcp_transport": "/demo/mcp",
+            "demo_ui": "/demo/ui",
             "ui_separate_port": "python serve_ui.py (see project root)",
         }
 
@@ -132,6 +145,161 @@ def create_http_app() -> FastAPI:
     # Web UI (ChatGPT-like)
     # -----------------------
     app.mount("/ui", StaticFiles(directory="ui", html=True), name="ui")
+    app.mount("/demo/ui", StaticFiles(directory="demo_ui", html=True), name="demo_ui")
+
+    # Demo UI: separate agent sessions & tool surface under /demo/*
+    _demo_agents: dict[tuple[str, str], AIAgent] = {}
+
+    async def _get_demo_agent(session_id: str, mcp_base: str) -> AIAgent:
+        key = (session_id, mcp_base)
+        agent = _demo_agents.get(key)
+        if agent is None:
+            # Point the agent to /demo tool bridge so it only sees demo tools.
+            agent = AIAgent(
+                mcp_base_url=f"{mcp_base}/demo",
+                system_prompt=_DEMO_CHAT_SYSTEM_PROMPT,
+            )
+            await agent.setup()
+            _demo_agents[key] = agent
+        return agent
+
+    @app.post("/demo/api/chat")
+    async def demo_ui_chat(
+        request: Request,
+        body: dict[str, Any] = Body(default_factory=dict),
+        x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
+    ) -> JSONResponse:
+        session_id = (x_session_id or "").strip()
+        if not session_id:
+            return JSONResponse({"ok": False, "error": "Missing X-Session-Id header"}, status_code=400)
+        msg = str(body.get("message") or "").strip()
+        if not msg:
+            return JSONResponse({"ok": False, "error": "Missing message"}, status_code=400)
+        try:
+            agent = await _get_demo_agent(session_id, _mcp_public_base(request))
+            reply = await agent.chat(msg)
+            return JSONResponse({"ok": True, "reply": reply})
+        except Exception as e:
+            logger.exception("demo ui chat failed")
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+    @app.post("/demo/api/reset")
+    async def demo_ui_reset(
+        request: Request,
+        x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
+    ) -> JSONResponse:
+        session_id = (x_session_id or "").strip()
+        if not session_id:
+            return JSONResponse({"ok": False, "error": "Missing X-Session-Id header"}, status_code=400)
+        agent = _demo_agents.get((session_id, _mcp_public_base(request)))
+        if agent:
+            agent.reset_memory()
+        return JSONResponse({"ok": True})
+
+    async def _build_openai_tool_list_demo() -> dict[str, Any]:
+        tools = await demo_mcp.list_tools()
+        openai_tools: list[dict[str, Any]] = []
+        for t in tools:
+            schema = t.inputSchema
+            if hasattr(schema, "model_dump"):
+                schema = schema.model_dump(mode="json")
+            elif schema is None:
+                schema = {"type": "object", "properties": {}}
+            openai_tools.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": (t.description or "")[:8000],
+                        "parameters": schema,
+                    },
+                }
+            )
+        return {"tools": openai_tools}
+
+    async def _invoke_demo_tool_by_name(tool_name: str, body: dict[str, Any]) -> JSONResponse:
+        try:
+            raw = await demo_mcp._tool_manager.call_tool(
+                tool_name,
+                body,
+                context=None,
+                convert_result=True,
+            )
+            payload = _prefer_structured_result(_serialize_tool_result(raw))
+            return JSONResponse({"ok": True, "result": payload})
+        except ToolError as e:
+            return JSONResponse({"ok": False, "error": str(e), "tool": tool_name}, status_code=404)
+        except Exception as e:
+            logger.exception("demo tool %s failed", tool_name)
+            return JSONResponse({"ok": False, "error": str(e), "tool": tool_name}, status_code=500)
+
+    @app.get("/demo/tools")
+    async def list_demo_tools_for_llm() -> dict[str, Any]:
+        return await _build_openai_tool_list_demo()
+
+    @app.post("/demo/tools/{tool_name}")
+    async def invoke_demo_tool_http(
+        tool_name: str,
+        body: dict[str, Any] = Body(default_factory=dict),
+    ) -> JSONResponse:
+        return await _invoke_demo_tool_by_name(tool_name, body)
+
+    app.mount("/demo/mcp", demo_mcp.streamable_http_app())
+
+    # -----------------------
+    # Demo admin REST (read-only)
+    # -----------------------
+    demo_admin = APIRouter(prefix="/demo/api/admin", tags=["demo-admin"])
+
+    @demo_admin.get("/users")
+    async def demo_admin_users() -> dict[str, Any]:
+        try:
+            with db_conn() as conn:
+                rows = query_all(conn, "SELECT id, name, email FROM users ORDER BY id DESC LIMIT 10")
+            return {"ok": True, "data": [dict(r) for r in rows]}
+        except Exception as e:
+            logger.exception("demo_admin_users failed")
+            return {"ok": False, "error": str(e)}
+
+    @demo_admin.get("/employees")
+    async def demo_admin_employees() -> dict[str, Any]:
+        try:
+            with db_conn() as conn:
+                rows = query_all(conn, "SELECT id, name, title, email, department FROM employees ORDER BY id DESC LIMIT 10")
+            return {"ok": True, "data": [dict(r) for r in rows]}
+        except Exception as e:
+            logger.exception("demo_admin_employees failed")
+            return {"ok": False, "error": str(e)}
+
+    @demo_admin.get("/tasks")
+    async def demo_admin_tasks() -> dict[str, Any]:
+        try:
+            with db_conn() as conn:
+                rows = query_all(conn, "SELECT id, title, employee_id FROM tasks ORDER BY id DESC LIMIT 10")
+                emp_ids = sorted({int(r["employee_id"]) for r in rows if r["employee_id"] is not None})
+                emp_map: dict[int, str] = {}
+                if emp_ids:
+                    placeholders = ",".join(["?"] * len(emp_ids))
+                    emp_rows = query_all(conn, f"SELECT id, name FROM employees WHERE id IN ({placeholders})", emp_ids)
+                    emp_map = {int(er["id"]): str(er["name"]) for er in emp_rows}
+            out = []
+            for r in rows:
+                d = dict(r)
+                eid = d.get("employee_id")
+                if eid is not None:
+                    try:
+                        d["employee_name"] = emp_map.get(int(eid))
+                    except Exception:
+                        d["employee_name"] = None
+                else:
+                    d["employee_name"] = None
+                out.append(d)
+            return {"ok": True, "data": out}
+        except Exception as e:
+            logger.exception("demo_admin_tasks failed")
+            return {"ok": False, "error": str(e)}
+
+    app.include_router(demo_admin)
 
     # In-memory session store (simple, fast). For multi-instance deployment,
     # replace with Redis keyed by session id.

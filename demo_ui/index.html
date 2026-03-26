@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Office Manager — AI Assistant</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --panel: rgba(255, 255, 255, 0.06);
+        --panel2: rgba(255, 255, 255, 0.08);
+        --border: rgba(255, 255, 255, 0.12);
+        --text: #e8ecff;
+        --muted: rgba(232, 236, 255, 0.72);
+        --brand: #4d6bff;
+        --brand2: #2b4cff;
+        --shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+      }
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+        margin: 0;
+        background: radial-gradient(1000px 500px at 20% 0%, rgba(77, 107, 255, 0.22), transparent 60%),
+          radial-gradient(900px 500px at 90% 10%, rgba(140, 94, 255, 0.18), transparent 60%),
+          var(--bg);
+        color: var(--text);
+      }
+      a { color: #a9bbff; text-decoration: none; }
+      .wrap { max-width: 1100px; margin: 0 auto; padding: 18px; }
+      .shell { display: grid; grid-template-columns: 320px 1fr; gap: 14px; }
+      @media (max-width: 980px) { .shell { grid-template-columns: 1fr; } }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .sidebar { padding: 14px; }
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .logo {
+        width: 36px; height: 36px; border-radius: 12px;
+        background: linear-gradient(135deg, rgba(77, 107, 255, 0.9), rgba(140, 94, 255, 0.9));
+        display: grid; place-items: center; font-weight: 900;
+      }
+      .title { font-size: 15px; font-weight: 900; letter-spacing: 0.2px; }
+      .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+      .pill {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 8px 10px; border-radius: 999px;
+        background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+        font-size: 12px; color: var(--muted);
+      }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 12px; color: #d8e2ff; }
+      .suggestions { margin-top: 12px; display: grid; gap: 10px; }
+      .chip {
+        text-align: left;
+        width: 100%;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: rgba(255,255,255,0.05);
+        color: var(--text);
+        padding: 10px 12px;
+        cursor: pointer;
+      }
+      .chip:hover { background: rgba(255,255,255,0.08); }
+      .main { display: grid; grid-template-rows: auto 1fr auto; }
+      .header {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(0,0,0,0.12);
+      }
+      .status { display: flex; align-items: center; gap: 10px; }
+      .dot { width: 10px; height: 10px; border-radius: 999px; background: #32d583; box-shadow: 0 0 0 6px rgba(50, 213, 131, 0.12); }
+      .chat {
+        height: calc(72vh - 40px);
+        overflow: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: linear-gradient(180deg, rgba(255,255,255,0.02), transparent 30%);
+      }
+      .msg { display: flex; gap: 10px; }
+      .avatar {
+        width: 34px; height: 34px; border-radius: 12px;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid var(--border);
+        display: grid; place-items: center;
+        flex: 0 0 auto;
+        color: #cfe0ff;
+        font-weight: 900;
+      }
+      .bubble {
+        max-width: 78%;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--panel2);
+        white-space: pre-wrap;
+        line-height: 1.42;
+      }
+      .me { justify-content: flex-end; }
+      .me .bubble { background: linear-gradient(135deg, var(--brand2), var(--brand)); border-color: rgba(255,255,255,0.10); }
+      .me .avatar { display: none; }
+      .meta { margin-top: 6px; font-size: 11px; color: rgba(232,236,255,0.55); }
+      .composer {
+        padding: 12px 14px;
+        border-top: 1px solid var(--border);
+        background: rgba(0,0,0,0.10);
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 10px;
+      }
+      input, button {
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: rgba(255,255,255,0.06);
+        color: var(--text);
+        padding: 12px 12px;
+        font-size: 14px;
+        outline: none;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 900;
+        padding-left: 14px;
+        padding-right: 14px;
+        background: rgba(77, 107, 255, 0.22);
+      }
+      button:hover { background: rgba(77, 107, 255, 0.32); }
+      button.secondary { background: rgba(255,255,255,0.06); }
+      button.secondary:hover { background: rgba(255,255,255,0.10); }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
+      .typing {
+        display: none;
+        padding: 8px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(255,255,255,0.06);
+        width: fit-content;
+        color: var(--muted);
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="shell">
+        <div class="card sidebar">
+          <div class="brand">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="logo">OM</div>
+              <div>
+                <div class="title">Office Manager</div>
+                <div class="muted">AI assistant (SQLite demo)</div>
+              </div>
+            </div>
+            <a class="pill" href="/demo/ui/admin.html">Admin panel</a>
+          </div>
+
+          <div style="margin-top: 12px;">
+            <div class="pill">Tools endpoint: <code>/demo/tools</code></div>
+            <div class="pill" style="margin-top: 8px;">DB: <code>demo_db/demo.db</code></div>
+            <div class="pill" style="margin-top: 8px;">Session: <code id="sid"></code></div>
+          </div>
+
+          <div class="suggestions">
+            <button class="chip" data-msg="Login with admin@demo.local / admin123, then list employees and tasks.">
+              <div style="font-weight:900;">Quick demo</div>
+              <div class="muted">Login → list employees → list tasks</div>
+            </button>
+            <button class="chip" data-msg="Please login_user with email admin@demo.local and password admin123, then add_employee named John Doe, then assign_task titled 'Book meeting room' to employee_id 1.">
+              <div style="font-weight:900;">Create records</div>
+              <div class="muted">Add employee + assign task</div>
+            </button>
+            <button class="chip" data-msg="List employees, then list tasks. If needed, login first using admin@demo.local / admin123.">
+              <div style="font-weight:900;">Admin overview</div>
+              <div class="muted">Quick status check</div>
+            </button>
+          </div>
+
+          <div class="muted" style="margin-top: 12px;">
+            Tip: type naturally (e.g. “Add employee Maya and assign her a task to order stationery”). The assistant will call tools automatically.
+          </div>
+        </div>
+
+        <div class="card main">
+          <div class="header">
+            <div class="status">
+              <div class="dot"></div>
+              <div>
+                <div style="font-weight:900;">Chat</div>
+                <div class="muted" id="subtitle">Ready</div>
+              </div>
+            </div>
+            <div class="muted" style="display:flex;gap:10px;align-items:center;">
+              <span class="typing" id="typing">Assistant is thinking…</span>
+            </div>
+          </div>
+
+          <div id="chat" class="chat"></div>
+
+          <div class="composer">
+            <input id="input" placeholder="Message Office Manager…" autocomplete="off" />
+            <button id="send">Send</button>
+            <button id="reset" class="secondary" title="Clear agent memory">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const chat = document.getElementById("chat");
+      const input = document.getElementById("input");
+      const sendBtn = document.getElementById("send");
+      const resetBtn = document.getElementById("reset");
+      const typing = document.getElementById("typing");
+      const subtitle = document.getElementById("subtitle");
+
+      const sessionIdKey = "demo_session_id";
+      const sessionId = localStorage.getItem(sessionIdKey) || crypto.randomUUID();
+      localStorage.setItem(sessionIdKey, sessionId);
+      document.getElementById("sid").textContent = sessionId.slice(0, 8) + "…";
+
+      function ts() {
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        return `${hh}:${mm}`;
+      }
+
+      function addMsg(role, text) {
+        const row = document.createElement("div");
+        row.className = "msg " + (role === "me" ? "me" : "bot");
+        if (role !== "me") {
+          const av = document.createElement("div");
+          av.className = "avatar";
+          av.textContent = "AI";
+          row.appendChild(av);
+        }
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = text;
+        row.appendChild(bubble);
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = ts();
+        bubble.appendChild(document.createElement("div")).className = "meta";
+        bubble.lastChild.textContent = ts();
+        chat.appendChild(row);
+        chat.scrollTop = chat.scrollHeight;
+      }
+
+      async function postJson(path, body) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Session-Id": sessionId,
+          },
+          body: JSON.stringify(body || {}),
+        });
+        return await res.json();
+      }
+
+      async function send() {
+        const msg = (input.value || "").trim();
+        if (!msg) return;
+        input.value = "";
+        addMsg("me", msg);
+        sendBtn.disabled = true;
+        typing.style.display = "inline-flex";
+        subtitle.textContent = "Working…";
+        try {
+          const data = await postJson("/demo/api/chat", { message: msg });
+          if (!data.ok) addMsg("bot", "Error: " + (data.error || "unknown"));
+          else addMsg("bot", data.reply || "(empty reply)");
+        } catch (e) {
+          addMsg("bot", "Network error: " + e);
+        } finally {
+          sendBtn.disabled = false;
+          typing.style.display = "none";
+          subtitle.textContent = "Ready";
+          input.focus();
+        }
+      }
+
+      async function reset() {
+        resetBtn.disabled = true;
+        try {
+          const data = await postJson("/demo/api/reset", {});
+          if (data.ok) addMsg("bot", "Demo agent memory reset.");
+          else addMsg("bot", "Reset failed: " + (data.error || "unknown"));
+        } finally {
+          resetBtn.disabled = false;
+          input.focus();
+        }
+      }
+
+      sendBtn.addEventListener("click", send);
+      resetBtn.addEventListener("click", reset);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") send();
+      });
+
+      document.querySelectorAll(".chip").forEach((b) => {
+        b.addEventListener("click", () => {
+          input.value = b.getAttribute("data-msg") || "";
+          input.focus();
+        });
+      });
+
+      addMsg("bot", "Hi! I’m your Office Manager assistant. Tell me what you want to do (employees, tasks, users).");
+    </script>
+  </body>
+</html>
+
