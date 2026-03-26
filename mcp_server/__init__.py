@@ -1,0 +1,1 @@
+"""MazelTov MCP bridge package."""

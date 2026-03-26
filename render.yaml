@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: mazeltov-mcp-demo
+    runtime: python
+    plan: free
+    autoDeploy: true
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py --mode http --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      # --- Required ---
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: MAZELTOV_API_BASE_URL
+        sync: false
+
+      # --- Optional (recommended) ---
+      - key: OPENROUTER_MODEL
+        value: openai/gpt-4o-mini
+      - key: OPENROUTER_APP_TITLE
+        value: MazelTov MCP Demo (Render)
+      # Set this to your Render service URL after first deploy (Settings → Custom Domains / Render URL)
+      # Example: https://mazeltov-mcp-demo.onrender.com
+      - key: OPENROUTER_HTTP_REFERER
+        sync: false
+
+      # Optional: default auth token for tools that need auth (or pass access_token per tool)
+      - key: MAZELTOV_API_ACCESS_TOKEN
+        sync: false
+
+      # Optional: tool response size cap
+      - key: MAZELTOV_MAX_RESPONSE_ITEMS
+        value: "8"
+
+      # Optional: MCP bridge base for CLI agents; the web UI (/api/chat) auto-uses its own base.
+      - key: MCP_HTTP_BASE
+        sync: false
